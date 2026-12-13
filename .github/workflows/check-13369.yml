@@ -1,0 +1,65 @@
+name: check-13369
+on:
+  push:
+    branches: [ci/check-13369]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    name: checks (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: base
+            ref: 14b6a8cd6b947e9067de5289dc18cfc19ab01a10
+          - name: fix
+            ref: fix/13369-resend-invitation-hook
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zuhairkhalid229/better-auth
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
+      - name: base gets only the new tests
+        if: matrix.name == 'base'
+        run: |
+          git fetch origin fix/13369-resend-invitation-hook
+          git checkout FETCH_HEAD -- packages/better-auth/src/plugins/organization/routes/crud-invites.test.ts
+          git status --short
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: resend hook tests
+        if: always()
+        working-directory: packages/better-auth
+        run: pnpm vitest run src/plugins/organization/routes/crud-invites.test.ts -t "resending an invitation runs beforeCreateInvitation"
+      - name: all organization tests
+        if: always()
+        working-directory: packages/better-auth
+        run: pnpm vitest run src/plugins/organization 2>&1 | tail -40; exit ${PIPESTATUS[0]}
+      - name: biome
+        if: always()
+        run: pnpm biome ci --error-on-warnings
+      - name: spell
+        if: always()
+        run: pnpm lint:spell
+      - name: typecheck
+        if: always()
+        run: pnpm typecheck
+      - name: build
+        if: always()
+        run: pnpm build
+      - name: format (docs)
+        if: always()
+        run: pnpm format:check
+      - name: full better-auth package tests
+        if: always()
+        working-directory: packages/better-auth
+        run: pnpm vitest run 2>&1 | tail -60; exit ${PIPESTATUS[0]}
